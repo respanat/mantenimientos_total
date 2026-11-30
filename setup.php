@@ -58,6 +58,10 @@ function plugin_init_mantenimientos(): void
     // Pestaña "Mantenimientos" en la ficha de computadores y teléfonos
     Plugin::registerClass(Item::class, ['addtabon' => [\Computer::class, \Phone::class]]);
 
+    // Al editar las fechas de Gestión (Infocom) de un equipo, recalcular su próxima fecha
+    $PLUGIN_HOOKS['item_add']['mantenimientos']['Infocom']    = 'plugin_mantenimientos_infocom_changed';
+    $PLUGIN_HOOKS['item_update']['mantenimientos']['Infocom'] = 'plugin_mantenimientos_infocom_changed';
+
     // Menú propio en Herramientas y en Activos (donde trabajan los técnicos)
     if (Menu::canView()) {
         $PLUGIN_HOOKS['menu_toadd']['mantenimientos'] = [

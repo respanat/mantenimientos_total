@@ -23,6 +23,11 @@ if (isset($_POST['save_scope'])) {
     Session::checkRight(Config::$rightname, UPDATE);
     $ids = Plan::decodeTypesIds($_POST['excluded_states'] ?? []);
     Config::setValue('excluded_states', json_encode($ids));
+    $base_fields = array_values(array_intersect(
+        array_keys(Item::getInfocomDateFields()),
+        array_map('strval', (array) ($_POST['base_date_fields'] ?? []))
+    ));
+    Config::setValue('base_date_fields', json_encode($base_fields));
     Config::setValue('stale_inventory_days', (string) max(0, (int) ($_POST['stale_inventory_days'] ?? 0)));
     $stats = Item::syncAll();
     Item::recordSnapshot();

@@ -158,14 +158,84 @@ abstract class ItemBase extends CommonDBTM
      * Fecha base cuando el equipo no tiene preventivos registrados:
      * fecha de puesta en servicio > fecha de compra > fecha de alta en GLPI.
      */
-    private static function baseDate(?string $use_date, ?string $buy_date, ?string $date_creation): string
+    /**
+     * Fechas de la pestaña Gestión (Infocom) que pueden iniciar el ciclo de
+     * mantenimiento. Las etiquetas son las del núcleo de GLPI, así coinciden con
+     * las que ve el usuario en su idioma (en es_MX "Decommission date" aparece
+     * como "Fecha de puesta en marcha").
+     *
+     * @return array<string, string> campo => etiqueta
+     */
+    public static function getInfocomDateFields(): array
     {
-        foreach ([$use_date, $buy_date, $date_creation] as $candidate) {
-            if (!empty($candidate) && !str_starts_with((string) $candidate, '0000')) {
-                return substr((string) $candidate, 0, 10);
+        return [
+            'delivery_date'     => __('Delivery date'),
+            'use_date'          => __('Startup date'),
+            'decommission_date' => __('Decommission date'),
+            'inventory_date'    => __('Date of last physical inventory'),
+            'buy_date'          => __('Date of purchase'),
+            'warranty_date'     => __('Start date of warranty'),
+            'order_date'        => __('Order date'),
+        ];
+    }
+
+    public const DEFAULT_BASE_DATE_FIELDS = ['delivery_date', 'use_date', 'decommission_date', 'inventory_date', 'buy_date'];
+
+    /**
+     * Campos de Gestión elegidos para iniciar el ciclo (configurables en Equipos).
+     *
+     * @return list<string>
+     */
+    public static function getBaseDateFields(): array
+    {
+        $raw = Config::getValue('base_date_fields', null);
+        $fields = $raw === null ? self::DEFAULT_BASE_DATE_FIELDS : json_decode((string) $raw, true);
+        if (!is_array($fields)) {
+            $fields = self::DEFAULT_BASE_DATE_FIELDS;
+        }
+        return array_values(array_intersect(array_keys(self::getInfocomDateFields()), $fields));
+    }
+
+    private static function validDate(mixed $value): ?string
+    {
+        if (empty($value) || str_starts_with((string) $value, '0000')) {
+            return null;
+        }
+        return substr((string) $value, 0, 10);
+    }
+
+    /**
+     * Fecha desde la que corre la frecuencia del plan: la más reciente entre el
+     * último preventivo registrado y las fechas de Gestión elegidas. Si no hay
+     * ninguna, la fecha de creación del activo (y en último caso, hoy).
+     *
+     * @param array<string, mixed>|null $infocom
+     * @return array{date: string, source: string}
+     */
+    public static function baseFor(?array $infocom, ?string $last_preventive, ?string $date_creation): array
+    {
+        $labels = self::getInfocomDateFields();
+        $best   = null;
+        $source = '';
+        $last   = self::validDate($last_preventive);
+        if ($last !== null) {
+            $best   = $last;
+            $source = __('Último preventivo', 'mantenimientos');
+        }
+        foreach (self::getBaseDateFields() as $field) {
+            $date = self::validDate($infocom[$field] ?? null);
+            if ($date !== null && ($best === null || $date > $best)) {
+                $best   = $date;
+                $source = $labels[$field];
             }
         }
-        return date('Y-m-d');
+        if ($best === null) {
+            $created = self::validDate($date_creation);
+            return $created !== null
+                ? ['date' => $created, 'source' => __('Fecha de creación del activo (sin fechas en Gestión)', 'mantenimientos')]
+                : ['date' => date('Y-m-d'), 'source' => __('Hoy (sin fechas)', 'mantenimientos')];
+        }
+        return ['date' => $best, 'source' => $source];
     }
 
     public static function addDays(string $date, int $days): string
@@ -217,7 +287,7 @@ abstract class ItemBase extends CommonDBTM
             $infocoms = [];
             foreach (
                 $DB->request([
-                    'SELECT' => ['items_id', 'use_date', 'buy_date'],
+                    'SELECT' => array_merge(['items_id'], array_keys(self::getInfocomDateFields())),
                     'FROM'   => 'glpi_infocoms',
                     'WHERE'  => ['itemtype' => $itemtype],
                 ]) as $row
@@ -271,14 +341,7 @@ abstract class ItemBase extends CommonDBTM
                 $frequency = (int) ($row['frequency_days_override'] ?? 0) > 0
                     ? (int) $row['frequency_days_override']
                     : (int) $plan['frequency_days'];
-                $last = $row['last_preventive_date'] ?? null;
-                $base = !empty($last)
-                    ? $last
-                    : self::baseDate(
-                        $infocoms[$id]['use_date'] ?? null,
-                        $infocoms[$id]['buy_date'] ?? null,
-                        $asset['date_creation'] ?? null
-                    );
+                $base = self::baseFor($infocoms[$id] ?? null, $row['last_preventive_date'] ?? null, $asset['date_creation'] ?? null)['date'];
                 $next = self::addDays($base, $frequency);
 
                 if ($row === null) {
@@ -697,6 +760,16 @@ abstract class ItemBase extends CommonDBTM
             ),
             __('Próximo preventivo', 'mantenimientos') => Compat::e($next ? Html::convDate($next) : '—'),
         ];
+        if ($has_plan) {
+            $infocom = new \Infocom();
+            $base = self::baseFor(
+                $infocom->getFromDBforDevice($asset::class, $asset->getID()) ? $infocom->fields : null,
+                $record->fields['last_preventive_date'] ?? null,
+                $asset->fields['date_creation'] ?? null
+            );
+            $rows[__('Se calcula desde', 'mantenimientos')] = Compat::e(Html::convDate($base['date']) . ' — ' . $base['source'])
+                . " <span class='text-muted small'>(" . Compat::e(__('la fecha más reciente entre el último preventivo y las fechas de Gestión elegidas', 'mantenimientos')) . ")</span>";
+        }
         foreach ($rows as $label => $value) {
             echo "<dt class='col-sm-3'>" . Compat::e($label) . "</dt><dd class='col-sm-9'>{$value}</dd>";
         }

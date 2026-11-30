@@ -136,6 +136,20 @@ if ($can_config) {
     echo "<span class='input-group-text'>" . Compat::e(__('días', 'mantenimientos')) . "</span></div>";
     echo "<div class='text-muted small mt-1'>" . Compat::e(__('0 = no aplica. Solo computadores con agente (los que nunca se inventariaron por agente no se afectan). Teléfonos y tablets se controlan con el estado.', 'mantenimientos')) . "</div>";
     echo "</div></div>";
+
+    // Fechas de Gestión que inician el ciclo
+    $base_fields = Item::getBaseDateFields();
+    echo "<hr class='my-3'>";
+    echo "<label class='form-label fw-bold'>" . Compat::e(__('Fechas de Gestión que inician el ciclo de mantenimiento', 'mantenimientos')) . "</label>";
+    echo "<div class='text-muted small mb-2'>" . Compat::e(__('La próxima fecha se calcula desde la más reciente entre el último preventivo registrado y las fechas marcadas de la pestaña Gestión del equipo. Sin ninguna, se usa la fecha de creación del activo. Al editar Gestión el equipo se recalcula al instante.', 'mantenimientos')) . "</div>";
+    echo "<input type='hidden' name='base_date_fields[]' value=''>";
+    echo "<div class='row'>";
+    foreach (Item::getInfocomDateFields() as $field => $label) {
+        $chk = in_array($field, $base_fields, true) ? ' checked' : '';
+        echo "<div class='col-sm-6 col-lg-3'><label class='form-check'><input class='form-check-input' type='checkbox' name='base_date_fields[]' value='"
+            . Compat::e($field) . "'{$chk}><span class='form-check-label'>" . Compat::e($label) . "</span></label></div>";
+    }
+    echo "</div>";
     echo "<button type='submit' name='save_scope' value='1' class='btn btn-primary mt-3'><i class='ti ti-device-floppy me-1'></i>"
         . Compat::e(__('Guardar y sincronizar', 'mantenimientos')) . "</button>";
     Html::closeForm();

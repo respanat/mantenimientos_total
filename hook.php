@@ -416,3 +416,20 @@ function plugin_mantenimientos_uninstall(): bool
 
     return true;
 }
+
+/**
+ * Cambió la pestaña Gestión de un activo: si es un equipo del plugin, se
+ * resincroniza para que la próxima fecha tome las nuevas fechas.
+ */
+function plugin_mantenimientos_infocom_changed(\CommonDBTM $infocom): void
+{
+    $itemtype = (string) ($infocom->fields['itemtype'] ?? '');
+    if (!array_key_exists($itemtype, \GlpiPlugin\Mantenimientos\Plan::SUPPORTED_ITEMTYPES)) {
+        return;
+    }
+    $updates = (array) ($infocom->updates ?? []);
+    if ($updates !== [] && array_intersect(array_keys(\GlpiPlugin\Mantenimientos\Item::getInfocomDateFields()), $updates) === []) {
+        return; // se editó Gestión, pero ninguna fecha
+    }
+    \GlpiPlugin\Mantenimientos\Item::syncAll();
+}
